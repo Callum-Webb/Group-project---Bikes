@@ -1,78 +1,291 @@
 ---
-title: "Project title"
-author: "by Team-Name: User1, User2, User3, User4 & User5"
-date: "`r Sys.Date()`"
+title: "The Effect of Weather on Bike Rentals in Seoul"
+subtitle: "Weekdays and weekends"
+author: "Callum Webb"
 output: html_document
 ---
 
-```{r setup, include = FALSE}
-knitr::opts_chunk$set(echo = TRUE)
-```
-
-
-```{r load-lib, include = FALSE}
+```{r}
 library(tidyverse)
-# Add any other libraries here
-
-
-
+library(tidymodels)
+library(knitr)
 ```
 
-
-```{r load-data, include=FALSE}
-# load your data here and any pre-processing/cleaning 
-#  that you need for your report.
-
-
-
-
+```{r}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE,
+                      fig.width = 8, fig.asp = 0.7, out.width = "80%")
 ```
 
-
-## Research Question
-
-Describe your research question here. Include why this question might be of interest. 
+# Introduction
 
 
 
+The demand for bike rental systems in Seoul vary throughout the time of day and weather present. Using one year of hourly data, we will investigate how are temperature and rainfall associated with hourly bike rentals? and does this differ between weekdays and weekends?
+
+# Data Overview
+
+```{r}
+# Columns are renamed by position, this was a choice taken to make coding easier. Columns that were not renamed keep their original title.
+bikes_raw <- read_csv("SeoulBikeData.csv", show_col_types = FALSE) %>%
+  rename(rentals = 2, hour = 3, temp = 4, humidity = 5, wind = 6,
+         solar = 9, rain = 10, snow = 11, functioning = 14)
+```
+
+```{r}
+closed <- bikes_raw %>% filter(functioning == "No")
+n_closed_hours <- nrow(closed)
+n_closed_days <- n_distinct(closed$Date)
+
+n_holiday_dates <- bikes_raw %>% filter(Holiday == "Holiday") %>% pull(Date) %>% n_distinct()
+n_holiday_open <- bikes_raw %>% filter(Holiday == "Holiday", functioning == "Yes") %>%
+  pull(Date) %>% n_distinct()
+```
+
+The data set contains `r nrow(bikes_raw)` hours of observations from December 2017 to November 2018. Recorded in each individual row is date and hour information, the amount of bikes rented, the temperature (ºC), humidity (%), wind speed (m/s), visibility (10m), Dew point temperature (ºC), Solar Radiation (MJ/m2), Rainfall(mm), Snowfall (cm). Also the season, if the day was a public holiday and if it was a functioning day for the system. 
+
+The data was tidied and cleaned by before investigations.
+
+- We remove `r n_closed_hours` hours in which the system was closed, covering `r n_closed_days` days. No bikes could be rented during these periods and including these would wrongly give the impression there was no 'demand' for the bikes on these days. 
+- We remove public holidays. `r n_holiday_dates` holiday dates, and `r n_holiday_open` of them have open hours. There are too few of these days in the data set to make any meaningful analysis on. 
+- We create `day_type` to create a separation between weekdays and weekends , and created `raining` that defines anyway with rainfall above 0mm.
+
+```{r}
+bikes <- bikes_raw %>%
+  filter(functioning == "Yes", Holiday != "Holiday") %>%
+  mutate(
+    weekday_number = wday(dmy(Date), week_start = 1),
+    day_type = factor(if_else(weekday_number >= 6, "Weekend", "Weekday"),
+                      levels = c("Weekday", "Weekend")),
+    raining = factor(if_else(rain > 0, "Rain", "Dry"), levels = c("Dry", "Rain"))
+  )
+```
+
+```{r}
+n_hours <- nrow(bikes)
+n_days <- n_distinct(bikes$Date)
+n_weekday_days <- bikes %>% filter(day_type == "Weekday") %>% pull(Date) %>% n_distinct()
+n_weekend_days <- bikes %>% filter(day_type == "Weekend") %>% pull(Date) %>% n_distinct()
+```
+
+The cleaned set contains `r n_hours` hours across `r n_days` days (`r n_weekday_days` weekdays and about `r n_weekend_days` weekend days). 
+
+This data was originally collected to investigate the demand of bike rentals in Seoul. The most practical question to ask would be how many bikes should be available so that everyone that wants to use the system can? The main issue with this task is that in the data there is no measure of density within location, which would be a major bottleneck irrespective of the variables collected. It is also difficult to measure objectively. In lieu of this, we will find how the variables collected correlate with the demand of the whole system. 
+
+# Exploratory Statistics
+
+```{r}
+hourly_rentals <- bikes %>%
+  group_by(day_type, hour) %>%
+  summarise(avg_rentals = mean(rentals), .groups = "drop")
+```
+
+It stood out in the data from graphing the demand across the day, that there was sharp peaks at certain times, this leads to the separation of the data into weekday and weekends.
+
+```{r}
+hourly_rentals %>%
+  filter(hour %in% c(3, 8, 12, 17, 18, 22)) %>%
+  mutate(Hour = sprintf("%02d:00", hour), avg_rentals = round(avg_rentals)) %>%
+  select(Hour, day_type, avg_rentals) %>%
+  pivot_wider(names_from = day_type, values_from = avg_rentals) %>%
+  kable(align = "lrr")
+```
+
+The decision to separate out weekdays and weekednds has a massive effect on the demand per hour. On weekdays demand peaks sharply at 08:00 (about 1,300) and 18:00 (about 1,800). At 08:00 on weekends demand is only about 432, and weekend demand builds gradually to a broad peak of about 1186 at 17:00. This information led to differentiate between weekdays and weekends in the data and investigate both separate to see if there is any change in them with the weather. 
+
+Investigations concerned the change of weather in the data across different hours. A good example of this is temperature, temperature was choosen because it has a wide range of values for each hour. Grouping hours by temperature in the given data range from -17.8ºC to 39.4ºC. And the results are as follows in the table below.
+
+```{r}
+bikes %>%
+  mutate(temp_band = cut(temp, breaks = c(-Inf, 0, 10, 20, 30, Inf),
+                         labels = c("Below 0", "0 to 10", "10 to 20", "20 to 30", "Above 30"))) %>%
+  group_by(temp_band, day_type) %>%
+  summarise(avg_rentals = round(mean(rentals)), hours = n(), .groups = "drop") %>%
+  pivot_wider(names_from = day_type, values_from = c(avg_rentals, hours)) %>%
+  select(temp_band, avg_rentals_Weekday, avg_rentals_Weekend, hours_Weekday, hours_Weekend) %>%
+  kable(col.names = c("Temperature (°C)", "Average rentals (weekday)",
+                           "Average rentals (weekend)", "Hours (weekday)", "Hours (weekend)"),
+             align = "lrrrr", format.args = list(big.mark = ","))
+```
+
+Demand rises steadily with temperature on both kinds of day, from a few hundred rentals an hour below freezing to over a thousand between 20 and 30°C.
+
+# Data Visualisations
+
+## 1. Average Demand Variation Across the Day
+
+Identifying the variation in demand across a day, the graph below plots rentals from the hour of the day they were collected. Dashed lines indicate the peaks in weekdays, to accentuate the reasoning for splitting the data into weekdays and weekends.
+
+```{r}
+ggplot(hourly_rentals, aes(x = hour, y = avg_rentals, colour = day_type)) +
+  geom_vline(xintercept = c(8, 18), linetype = "dashed", colour = "grey60") +
+  geom_line(linewidth = 1) +
+  scale_x_continuous(breaks = seq(0, 23, 3)) +
+  labs(x = "Hour of day", y = "Average rentals per hour", colour = "Day type") +
+  theme_bw()
+```
+
+From the graph, observe that weekdays display two peaks while weekends show no early peak they show a gradual buildup into the afternoon. Because the change in the hour of the day has shown such great variation, the decision to hold the hour of the constant has been taken for the investigations below. 
+
+## 2. Temperature
+
+The graph below investigates temperature,
+
+```{r}
+ggplot(bikes, aes(x = temp, y = rentals, colour = day_type)) +
+  geom_point(alpha = 0.08) +
+  geom_smooth(se = FALSE, linewidth = 1.2) +
+  scale_x_continuous(breaks = seq(-20, 40, by = 5)) +
+  labs(x = "Temperature (°C)", y = "Rentals per hour", colour = "Day type") +
+  theme_minimal()
+```
+Each point on the graph displays the data for one individual hour of the data, with blue points for weekend data and orange points for weekday data. As seen from the exploratory statistics which led to investigations on weather, demand looks strictly increasing for both weekdays and weekends until around 25ºC. The difference between weekdays and weekends is very slight and this difference will be investigated later.
 
 
-## Data
+## 3. Rainfall
 
-Briefly describe your dataset here - include a description of the key variables you will be investigating. 
-Include a citation for your data. 
-See http://libraryguides.vu.edu.au/c.php?g=386501&p=4347840 for guidance on proper citation for datasets. 
-If you got your data off the web, make sure to state the retrieval date.
+```{r}
+commute_label <- "Commute peaks (08:00 and 18:00)"
 
+rain_summary <- bikes %>%
+  mutate(hour_group = if_else(hour %in% c(8, 18), commute_label, "All other hours")) %>%
+  group_by(hour_group, day_type, raining) %>%
+  summarise(avg_rentals = mean(rentals), hours = n(), .groups = "drop")
+```
 
+Only 6% of hours had any rain. The chart compares dry and rainy hours from all other hours. The labels show how many hours each bar has been calculated from. 
 
+```{r}
+ggplot(rain_summary, aes(x = day_type, y = avg_rentals, fill = raining)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = paste0("n = ", format(hours, big.mark = ","))),
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 3) +
+  facet_wrap(~hour_group) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  labs(x = NULL, y = "Average rentals per hour", fill = NULL) +
+  theme_minimal()
+```
 
+```{r}
+rain_summary %>%
+  pivot_wider(names_from = raining, values_from = c(avg_rentals, hours)) %>%
+  mutate(fall = paste0(round((1 - avg_rentals_Rain / avg_rentals_Dry) * 100), "%"),
+         hours_dry_rain = paste(format(hours_Dry, big.mark = ","), "/",
+                                format(hours_Rain, big.mark = ","))) %>%
+  arrange(desc(hour_group), day_type) %>%
+  transmute(Hours = hour_group, `Day type` = day_type,
+            `Dry (average rentals)` = round(avg_rentals_Dry),
+            `Rain (average rentals)` = round(avg_rentals_Rain),
+            `Fall in demand` = fall,
+            `Hours (dry / rain)` = hours_dry_rain) %>%
+  kable(align = "llrrrr", format.args = list(big.mark = ","))
+```
 
+Demand drops sharply in the rain on every group, by roughly $\frac{3}{4}$ This includes the peaks. Average rentals fall from about 1,600 in dry hours to about 346 in rainy ones at weekday peaks. Rainy hours are fairly rare, so the rainy averages, especially for weekend peak hours, are a lot less certain.
 
-## Findings
+# Regression Modelling
 
-The write-up of your project and findings go here. 
+## Model Choice
 
-Think of this as the text of your presentation with some extra detail to cover what there was not time to discuss in the presentation. This might include any assumptions you made when doing your analysis, any limitations of the work you have done or any ideas you have for future work. Feel free to split this section into subsections to make it easier to read. 
+The investigations statement is interested in the difference between weekdays and weekends, and also how this changes with weather. A linear regression for each day type with temperature, rainfall, humidity, wind speed and solar radiation as predictors was chosen. Dew point is left out because it carries almost the same information as temperature.
 
-The length should be roughly 1,500 words. 
-If you want to use a word count addin, you can install this by copying and pasting the following into RStudio:
+```{r}
+lm_spec <- linear_reg() %>% set_engine("lm")
+```
 
-`devtools::install_github("benmarwick/wordcountaddin", type = "source", dependencies = TRUE)`
+```{r}
+weekday_fit <- lm_spec %>%
+  fit(rentals ~ temp + rain + humidity + wind + solar + factor(hour),
+      data = filter(bikes, day_type == "Weekday"))
 
-You will then need to restart RStudio. Once you have done that, select the text you want to count the words of, go to Addins, and select the `Word count` addin.
-This addin counts words using two different algorithms, but the results should be similar and as long as you're in the ballpark of 1,500 words, you're good! 
-The addin will ignore code chunks and only count the words in prose. If you don't want to use the addin you can always copy and paste the text into Microsoft Word to do a Word Count!
+weekend_fit <- lm_spec %>%
+  fit(rentals ~ temp + rain + humidity + wind + solar + factor(hour),
+      data = filter(bikes, day_type == "Weekend"))
+```
 
-You can also load your data here and present any analysis results / plots.
-Make sure to hide your code with  `echo = FALSE` unless the point you are trying to make is about the code itself, in which case you should show your code.
+## Weather Effects Within Each Day Type
 
+The table below shows average change in rentals with the hours and weather phenomena kept fixed a 95% confidence interval is also represented.
 
+```{r}
+weather_terms <- c("temp", "rain", "humidity", "wind", "solar")
 
+weather_results <- bind_rows(
+  tidy(weekday_fit, conf.int = TRUE) %>% mutate(day_type = "Weekday"),
+  tidy(weekend_fit, conf.int = TRUE) %>% mutate(day_type = "Weekend")
+) %>%
+  filter(term %in% weather_terms)
+```
 
+```{r}
+weather_results %>%
+  mutate(Variable = recode(term,
+                           temp = "Temperature (per 1°C)",
+                           rain = "Rainfall (per 1 mm)",
+                           humidity = "Humidity (per 1%)",
+                           wind = "Wind speed (per 1 m/s)",
+                           solar = "Solar radiation (per 1 MJ/m²)")) %>%
+  arrange(day_type, match(term, weather_terms)) %>%
+  transmute(`Day type` = day_type,
+            Variable,
+            `Change in hourly rentals` = round(estimate, 1),
+            `95% confidence interval` = paste(round(conf.low, 1), "to", round(conf.high, 1))) %>%
+  kable(align = "llrr")
+```
 
-## References
+Each extra 1°C is associated with about 29 more rentals per hour on weekdays and 29 on weekends. Each extra millimeter of rain is associated with about 63 fewer rentals on weekdays and 77 fewer on weekends. Humidity also has a negative association, although it is partly tied up with Seoul's humid summer rains, so it was hard to read as a separate cause. The intuition of mainly investigating rainfall and temperature was justified with this model, solar radiation was shown to have a mjor difference although it has a major difference, but one unit $1MJ/m^2$ is a large difference and was difficult to make inference about, it decreases with cloud cover (essential for rain) and when radiation hits the ground it is converted into thermal energy (temperature), for these reasons only investigations on rain and temperature were carried. 
 
-List any references here. You should, at a minimum, list your data source.
+## Do the Effects Differ Between Weekdays and Weekends?
 
+To test this directly, A single model containing day-type interactions with temperature and rainfall was fitted. The estimates show how much the weekend slope differs from the weekday slope.
 
+```{r}
+interaction_model <- lm(rentals ~ day_type * (temp + rain + factor(hour)) +
+                          humidity + wind + solar,
+                        data = bikes)
+
+interaction_results <- tidy(interaction_model, conf.int = TRUE) %>%
+  filter(str_detect(term, "^day_typeWeekend:(temp|rain)$"))
+```
+
+```{r}
+interaction_results %>%
+  transmute(`Weekend minus weekday` = recode(term,
+                                             `day_typeWeekend:temp` = "Temperature (per 1°C)",
+                                             `day_typeWeekend:rain` = "Rainfall (per 1 mm)"),
+            `Difference in slope` = round(estimate, 1),
+            `95% confidence interval` = paste(round(conf.low, 1), "to", round(conf.high, 1)),
+            `p-value` = round(p.value, 2)) %>%
+  kable(align = "lrrr")
+```
+
+Both confidence intervals include 0, so there is no clear evidence that temperature or rainfall matter more on one kind of day. This does not prove the effects are identical, because the interval for rainfall is wide.
+
+# Model Evaluation
+
+## Model Fit
+
+```{r}
+adj_weekday <- glance(weekday_fit)$adj.r.squared
+adj_weekday
+
+adj_weekend <- glance(weekend_fit)$adj.r.squared
+adj_weekend
+```
+
+The adjusted R-squared of the weekday model is 0.69, and the weekend model is 0.65. This means the models explained roughly 69% of the weekday and 65% of the weekend variation. This is quite strong. 
+
+## Limitations
+
+- **One year of data.** There's only one of each season, a larger data set would give thinner confidence intervals. 
+- **Association, not causation.** Weather phenomena are interconnected with other themselves and possible factors which are not included like children off for school holidays or high tourist periods. 
+- **Related hours.** Two consecutive hours would have closely connected weather data, the effect of this on the model is that the confidence intervals could be too thin. 
+- **Few extreme hours.** Rain and temperatures above 30°C occur in relatively few hours, so those comparisons are less precise. It is important to note that rain has a greater effect but over a narrow count of days, while temperature ranges every day. Over the course of a year rain has very little impact, but on the hours it rains it has a large impact.
+- **Exclusions.** The results say nothing about public holidays and hours when the system was closed 
+
+# Conclusion
+
+Depending on the day of the week, weekdays and weekends differ in when people choose to ride, with weekdays peaking at two separate occasions that line up with 8:00 and 18:00. The weather has correlation with demand too, warmer weather drives up demand and the presence of any rain drops demand by around $\frac{3}{4}$. Future work could consider a larger data set over many years, so that seasons and holidays could be considered in the data, with more years of data. Future work could look at using logarithms to linearise the temperature recordings (This was originally avoided becuase of negative temperature values, though rentals could log and transformations on temp could also assist), to be more appropriately used with linear regression. Future work could also look at using different models to fit the data. These are associations and not causations, there may be other factors that have an effect on the data.
+
+# References
+
+Easwaramoorthy, S. V. (2020). "Seoul Bike Sharing Demand [Dataset]." UCI Machine Learning Repository. Retrieved from <https://doi.org/10.24432/C5F62R>
