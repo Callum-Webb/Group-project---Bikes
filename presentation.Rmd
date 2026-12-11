@@ -1,7 +1,7 @@
 ---
-title: "Presentation title"
-subtitle: "Presentation subtitle (if any)"
-author: "Team name <br> Names of team members"
+title: "The Effect of Weather on Bike Rentals in Seoul"
+subtitle: "Weekdays and weekends"
+author: "Callum Webb"
 institute: "University of Edinburgh"
 date: "`r Sys.Date()`"
 output:
@@ -13,204 +13,282 @@ output:
       highlightStyle: github
       highlightLines: true
       countIncrementalSlides: false
-      
+
 ---
 
 ```{r install-package, include = FALSE, eval = FALSE}
 # Copy and paste the following code into your console to download and install
-# the `xaringan` package that contains all of the code which allows you 
+# the `xaringan` package that contains all of the code which allows you
 # to create presentation slides in Rmarkdown
 install.packages('xaringan')
 ```
 
 
 ```{r load-packages, include = FALSE}
-# Add any additional packages you need to this chunk
 library(tidyverse)
 library(tidymodels)
-library(palmerpenguins)
 library(knitr)
 library(xaringanthemer)
 ```
 
 ```{r setup, include=FALSE}
 # For better figure resolution
-knitr::opts_chunk$set(fig.retina = 3, dpi = 300, fig.width = 6, fig.asp = 0.618, out.width = "80%")
+knitr::opts_chunk$set(fig.retina = 3, dpi = 300, fig.width = 6, fig.asp = 0.618,
+                      out.width = "80%", message = FALSE, warning = FALSE)
 ```
 
 ```{r load-data, include=FALSE}
-# Load your data here
-
+bikes <- read_csv("SeoulBikeData.csv", show_col_types = FALSE) %>%
+  rename(rentals = 2, hour = 3, temp = 4, humidity = 5, wind = 6,
+         solar = 9, rain = 10, snow = 11, functioning = 14) %>%
+  #Cleaning
+  filter(functioning == "Yes", Holiday != "Holiday") %>%
+  mutate(
+    weekday_number = wday(dmy(Date), week_start = 1),
+    day_type = factor(if_else(weekday_number >= 6, "Weekend", "Weekday"),
+                      levels = c("Weekday", "Weekend")),
+    raining = factor(if_else(rain > 0, "Rain", "Dry"), levels = c("Dry", "Rain"))
+  )
 ```
 
 ```{r include=FALSE}
-
-#Background image
+# Background image
 style_xaringan(
-  title_slide_background_image = "img/confetti.jpg"
+  title_slide_background_image = "img/bikes.jpg"
 )
 ```
 
 class: center, middle
 
-## A statement of the overall goal / research question
+## How are temperature and rainfall associated with hourly bike rentals in Seoul? Does this differ between weekdays and weekends?
+
+---
+
+# The Data
+
+- Loaded from SeoulBikeData.csv
+
+- The dataset contains count of public bicycles rented per hour in the Seoul Bike Sharing System, with corresponding weather data and holiday information.
+
+- **Time frame**: December 2017 to November 2018
+
+- **Weather conditions**: temperature, rainfall, humidity, wind speed and solar radiation are measured hourly
+
+
+---
+
+# Cleaning Data
+
+- **Cleaning**: Hours when the system was closed (12 full days and 1 day with 7hr closure) and 17 remaining public holidays removed
+
+- **Size**: 336 days containing a total of 8057 hours of data
 
 ---
 
 class: inverse, center, middle
 
-# Section title
+# Daily Demand by Hour
 
 ---
 
-# Hello World
+# Rentals by hour of day
 
-- Click the `Knit` button to compile your presentation
+```{r hourly-profile, echo = FALSE, fig.width = 8, fig.asp = 0.4, out.width = "90%"}
+hourly_rentals <- bikes %>%
+  group_by(hour) %>%
+  summarise(avg_rentals = mean(rentals), .groups = "drop")
 
-- Make sure to commit and push all resulting files to your GitHub repo
-
----
-
-class: inverse, middle, center
-
-# Using xaringan
-
----
-
-# xaringan
-
-- The presentation is created using the `xaringan` package
-
-- Use `---` to separate slides and `--` for incremental builds
-
---
-
-- Like this
-
----
-
-# Layouts
-
-You can use plain text
-
-- or bullet points
-
-.pull-left[
-or text in two columns $^*$
-]
-.pull-right[
-- like
-- this
-]
-
-.footnote[
-[*] And add footnotes
-]
-
----
-
-# Code
-
-```{r boring-regression}
-# a boring regression
-model <- lm(dist ~ speed, data = cars)
-tidy(model)
-glance(model)
-```
-
----
-
-# Plots
-
-```{r recode-species, echo = FALSE}
-# In this chunk I'm doing a bunch of analysis that I don't want to present 
-# in my slides. But I need the resulting data frame for a plot I want to present.
-iris_modified <- iris %>%
-  mutate(Species = fct_other(Species, keep = "setosa"))
-```
-
-```{r plot-iris, echo = FALSE}
-# Code hidden with echo = FALSE
-# Uses modified iris dataset from previous chunk
-# Play around with height and width until you're happy with the look
-ggplot(data = iris_modified, mapping = aes(x = Sepal.Width, y = Sepal.Length, color = Species)) +
-  geom_point() + 
-  theme_minimal() # theme options: https://ggplot2.tidyverse.org/reference/ggtheme.html
-```
-
----
-
-## Plot and text
-
-.pull-left[
-- Some text
-- goes here
-]
-.pull-right[
-```{r warning=FALSE, out.width="100%", fig.width=4, echo=FALSE}
-# see how I changed out.width and fig.width from defaults
-# to make the figure bigger
-ggplot(penguins, aes(x = bill_length_mm, y = species, color = species)) +
-  geom_boxplot() +
+ggplot(hourly_rentals, aes(x = hour, y = avg_rentals,)) +
+  geom_vline(xintercept = c(8, 18), linetype = "dashed", colour = "grey60") +
+  geom_line(linewidth = 1) +
+  scale_x_continuous(breaks = seq(0, 23, 3)) +
+  labs(x = "Hour of day", y = "Average rentals per hour") +
   theme_minimal()
 ```
-]
+
+Notice the peaks at $08:00$ and $18:00$ which line up with commute times to the 40 hour workweek that 53.1% of workers in south Korea follow. This information led us see the impact of rentals across weekdays and weekends.
 
 ---
 
-# Tables
+# Rentals by hour of day (Split)
 
-If you want to generate a table, make sure it is in the HTML format (instead of Markdown or other formats), e.g.,
+```{r hourly-profile-split, echo = FALSE, fig.width = 8, fig.asp = 0.4, out.width = "90%"}
+hourly_rentals <- bikes %>%
+  group_by(day_type, hour) %>%
+  summarise(avg_rentals = mean(rentals), .groups = "drop")
 
-```{r iris-table, echo = FALSE}
-kable(head(iris), format = "html")
+ggplot(hourly_rentals, aes(x = hour, y = avg_rentals, colour = day_type)) +
+  geom_vline(xintercept = c(8, 18), linetype = "dashed", colour = "grey60") +
+  geom_line(linewidth = 1) +
+  scale_x_continuous(breaks = seq(0, 23, 3)) +
+  labs(x = "Hour of day", y = "Average rentals per hour", colour = "Day type") +
+  theme_minimal()
 ```
 
----
+Weekdays have sharp peaks at 08:00 and 18:00 aligning with commute times and weekends have a slow building curve with most demand in the afternoon and then tapering off at night.
 
-# Images
-
-```{r castle, echo = FALSE, out.width = "55%", fig.align = "center", fig.cap = "Image credit: Photo by Jörg Angeli on Unsplash."}
-include_graphics("img/edinburgh-castle.jpg")
-```
-
-Or you can also include a full page image. See next slide.
 
 ---
-
 
 class: inverse, center, middle
-background-image: url(img/edinburgh-castle.jpg)
-background-size: contain
----
 
-# Math Expressions
-
-You can write LaTeX math expressions inside a pair of dollar signs, e.g. &#36;\alpha+\beta$ renders $\alpha+\beta$. You can use the display style with double dollar signs:
-
-```
-$$\bar{X}=\frac{1}{n}\sum_{i=1}^nX_i$$
-```
-
-$$\bar{X}=\frac{1}{n}\sum_{i=1}^nX_i$$
-
-Limitations:
-
-1. The source code of a LaTeX math expression must be in one line, unless it is inside a pair of double dollar signs, in which case the starting `$$` must appear in the very beginning of a line, followed immediately by a non-space character, and the ending `$$` must be at the end of a line, led by a non-space character;
-
-1. There should not be spaces after the opening `$` or before the closing `$`.
-
-1. Math does not work on the title slide (see [#61](https://github.com/yihui/xaringan/issues/61) for a workaround).
+# The Effect of Weather
+# Temperature
 
 ---
 
-# Feeling adventurous?
+# Rentals rise with temperature
 
-- Want to find out more about `xaringan`? See https://slides.yihui.name/xaringan/#1.
+```{r temperature-plot, echo = FALSE, fig.width = 8, fig.asp = 0.4, out.width = "90%"}
+ggplot(bikes, aes(x = temp, y = rentals, colour = day_type)) +
+  geom_point(alpha = 0.08) +
+  geom_smooth(se = FALSE, linewidth = 1.2) +
+  scale_x_continuous(breaks = seq(-20, 40, by = 5)) +
+  labs(x = "Temperature (°C)", y = "Rentals per hour", colour = "Day type") +
+  theme_minimal()
+```
 
-- You are welcome to use the default styling of the slides. In fact, that's what I expect majority of you will do. You will differentiate yourself with the content of your presentation.
+Each point is one hour. Demand is lowest below freezing and rises steadily up to around 25 to 30°C.
 
-- But some of you might want to play around with slide styling. The 
-`xaringanthemer` provides some solutions for this that: https://pkg.garrickadenbuie.com/xaringanthemer.
+---
 
-- And if you want more bells and whistles, there is also `xaringanExtra`: https://pkg.garrickadenbuie.com/xaringanExtra.
+class: inverse, center, middle
+
+# The Effect of Weather
+# Rainfall
+
+---
+
+# Rain sharply reduces rentals
+
+```{r rain-plot, echo = FALSE, fig.width = 8, fig.asp = 0.4, out.width = "90%"}
+rain_summary <- bikes %>%
+  mutate(hour_group = if_else(hour %in% c(8, 18),
+                              "Commute peaks (08:00 and 18:00)",
+                              "All other hours")) %>%
+  group_by(day_type, hour_group, raining) %>%
+  summarise(avg_rentals = mean(rentals), hours = n(), .groups = "drop")
+
+ggplot(rain_summary, aes(x = day_type, y = avg_rentals, fill = raining)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = paste0("n = ", hours)),
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 3) +
+  facet_wrap(~hour_group) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  labs(x = NULL, y = "Average rentals per hour", fill = NULL) +
+  theme_minimal()
+```
+
+"n" in the number of hours used in the bars.
+
+---
+
+class: inverse, center, middle
+
+# Holding the hour of day fixed
+
+---
+
+# Weather effects within each day type
+
+```{r weather-models, include = FALSE}
+# One linear model per day type. Hour of day is included as a factor so that
+# the weather coefficients are not just picking up the daily rhythm.
+weather_models <- bikes %>%
+  mutate(hour = factor(hour)) %>%
+  group_by(day_type) %>%
+  group_modify(~ tidy(lm(rentals ~ temp + rain + humidity + wind + solar + hour,
+                         data = .x),
+                      conf.int = TRUE)) %>%
+  ungroup() %>%
+  filter(term %in% c("temp", "rain", "humidity", "wind", "solar"))
+
+model_fit <- bikes %>%
+  mutate(hour = factor(hour)) %>%
+  group_by(day_type) %>%
+  group_modify(~ glance(lm(rentals ~ temp + rain + humidity + wind + solar + hour,
+                           data = .x))) %>%
+  ungroup()
+
+get_estimate <- function(type, variable) {
+  weather_models %>%
+    filter(day_type == type, term == variable) %>%
+    pull(estimate)
+}
+
+get_adj_r2 <- function(type) {
+  model_fit %>% filter(day_type == type) %>% pull(adj.r.squared)
+}
+```
+
+```{r weather-table, echo = FALSE}
+weather_models %>%
+  filter(term %in% c("temp", "rain")) %>%
+  transmute(
+    `Day type` = day_type,
+    Variable = recode(term,
+                      temp = "Temperature (per 1°C)",
+                      rain = "Rainfall (per 1 mm)"),
+    `Change in hourly rentals` = round(estimate, 1),
+    `95% confidence interval` = paste0(round(conf.low, 1), " to ", round(conf.high, 1))
+  ) %>%
+  kable(format = "html")
+```
+
+- Each extra 1°C is associated with about `r round(get_estimate("Weekday", "temp"))` more rentals per hour on weekdays and `r round(get_estimate("Weekend", "temp"))` on weekends
+- Each extra 1 mm of rain is associated with about `r round(abs(get_estimate("Weekday", "rain")))` fewer rentals on weekdays and `r round(abs(get_estimate("Weekend", "rain")))` fewer on weekends
+- Adjusted R-squared: `r round(get_adj_r2("Weekday"), 2)` (weekdays) and `r round(get_adj_r2("Weekend"), 2)` (weekends)
+
+---
+
+# Do the effects differ between weekdays and weekends?
+
+```{r interaction-model, include = FALSE}
+interaction_model <- lm(rentals ~ day_type * (temp + rain + factor(hour)) +
+                          humidity + wind + solar,
+                        data = bikes)
+
+interaction_terms <- tidy(interaction_model, conf.int = TRUE) %>%
+  filter(str_detect(term, "^day_typeWeekend:(temp|rain)$"))
+```
+
+```{r interaction-table, echo = FALSE}
+interaction_terms %>%
+  transmute(
+    `Difference in slope (weekend minus weekday)` = recode(term,
+      `day_typeWeekend:temp` = "Temperature (per 1°C)",
+      `day_typeWeekend:rain` = "Rainfall (per 1 mm)"),
+    Estimate = round(estimate, 1),
+    `95% confidence interval` = paste0(round(conf.low, 1), " to ", round(conf.high, 1)),
+    `p-value` = round(p.value, 3)
+  ) %>%
+  kable(format = "html")
+```
+
+- Rainfall confidence interval includes 0 and temperature is very close to 0, there is no clear evidence that the weather effect differs between weekdays and weekends
+
+- The main difference between weekdays and weekends is the variation across the day (commuter peaks), not how strongly weather affects demand
+
+---
+
+# Conclusions
+
+- **Temperature**: warmer hours have clearly higher demand, on weekdays and weekends
+
+- **Rain**: demand falls sharply in the rain, including at commuting times
+
+- **Weekdays vs weekends**: the weather effects are similar once the hour of day is accounted for. Day type has a greater effect on demand than the weather.
+
+---
+
+# Limitations
+
+- Only one year of data, so yearly and seasonal effects could not be considered. 
+
+- These are associations not causes. Temperature, humidity and rain may be linked through seasons, school terms, tourist attractions, festivals and other phenomena.
+
+- Consecutive hours are correlated and linear regression assumes they're not, this may affect our confidence intervals.
+
+- Rain and extreme heat occur in relatively few hours, and weekends have fewer hours than weekdays, so some comparisons are less precise and averages are less certain.
+
+- Public holidays were excluded, because they were too few to make meaningful analysis. 
